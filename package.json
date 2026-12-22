@@ -1,0 +1,6 @@
+{
+  "name": "surf",
+  "private": true,
+  "type": "module",
+  "description": "Zero-engine WebGL2 surfing game: just code, physics and math"
+}

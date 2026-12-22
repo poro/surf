@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Surf</title>
+  <meta name="description" content="A surfing game built from code, physics and math. No engine, no assets.">
+  <meta name="theme-color" content="#06383f">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <canvas id="view" aria-label="Surfing game"></canvas>
+
+  <div id="hud">
+    <div class="stat left">
+      <div><span id="speed" class="big">0</span> <small>km/h</small></div>
+      <div class="sub"><span id="height">0.0</span> m wave</div>
+    </div>
+    <div class="stat right">
+      <div id="score" class="big">0</div>
+      <div class="sub"><span id="best">Best 0</span> <span id="combo">×1</span></div>
+      <div class="track"><i id="combobar"></i></div>
+    </div>
+    <div id="live" aria-live="off"></div>
+    <div id="callouts" role="status"></div>
+  </div>
+  <div id="tools">
+    <button id="mute" aria-pressed="false">Sound on</button>
+    <button id="hide">Hide HUD</button>
+  </div>
+
+  <main id="intro">
+    <h1>Surf</h1>
+    <p id="lead">Stay just ahead of the breaking lip. Drop for speed, climb to turn it into something.</p>
+    <dl class="keys">
+      <div><dt>A&ensp;D</dt><dd>Turn up / down the face, spin in the air</dd></div>
+      <div><dt>W</dt><dd>Pump for speed</dd></div>
+      <div><dt>S</dt><dd>Stall into the barrel, grab in the air</dd></div>
+      <div><dt>Space</dt><dd>Launch near the lip, boost lower down</dd></div>
+      <div><dt>R&ensp;M&ensp;H</dt><dd>Restart, mute, hide HUD</dd></div>
+    </dl>
+    <dl class="touch">
+      <div><dt>Drag left / right</dt><dd>Turn up / down the face</dd></div>
+      <div><dt>Drag up</dt><dd>Pump for speed</dd></div>
+      <div><dt>Drag down</dt><dd>Stall into the barrel</dd></div>
+      <div><dt>Tap</dt><dd>Launch near the lip, boost lower down</dd></div>
+    </dl>
+    <button id="go"><span class="keys">Press any key to surf</span><span class="touch">Tap to surf</span></button>
+  </main>
+</body>
+</html>
