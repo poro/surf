@@ -60,11 +60,28 @@ function boot() {
         spray.burst(p, [v[0] * 0.75, e.power * 0.75, 0.5], 230, 3.4, 0.05, 3);
         audio.splash(0.7, 2100);
         break;
+      case 'next':
+        // The origin has moved to the next wave; bring everything along.
+        cam.shift(e.shift);
+        spray.shift(e.shift);
+        wake.shift(e.shift, wave);
+        break;
+      case 'catch':
+        spray.burst(p, [v[0] * 0.7, 2, 1], 120, 3);
+        audio.splash(0.6, 1500);
+        say(`Wave ${e.number}`, e.paddled ? 260 : 150, e.paddled ? 'Paddled in' : 'Picked up', 'big');
+        break;
       case 'land': {
         spray.burst(p, [v[0] * 0.7, 3, 2.5], 320, 5, 0.06, 4);
         audio.splash(1.2, 1100);
         cam.shake = Math.max(cam.shake, clamp(e.impact / 14, 0.25, 0.9));
         wet = Math.max(wet, 0.3);
+        if (e.behind) {
+          const spin = e.degrees ? `${e.degrees} over the top` : 'Over the top';
+          say((e.grab > 0.2 ? 'Grab ' : '') + (e.grab > 0.2 ? spin.toLowerCase() : spin), 450 + e.height * 90 + e.degrees * 1.9 + e.grab * 320, `${e.height.toFixed(1)} m`, 'big');
+          if (e.clean) say('Backside landing', 150, '', 'soft');
+          break;
+        }
         const air = 200 + e.height * 90 + e.time * 90, turns = e.degrees;
         const name = turns ? `${turns} air${turns % 360 ? ' reverse' : ''}` : e.height > 2.6 ? 'Huge air' : 'Air';
         say((e.grab > 0.2 ? 'Rail grab ' : '') + (e.grab > 0.2 ? name.toLowerCase() : name), air + turns * 1.9 + e.grab * 320, `${e.height.toFixed(1)} m`, 'big');
@@ -162,7 +179,8 @@ function boot() {
     } else if (surfer.state === 'air' && !demo) {
       const deg = Math.abs(Math.round((surfer.spin * 180) / Math.PI / 10) * 10);
       hud.live(`Air ${Math.max(0, surfer.pos[1] - surfer.launchY).toFixed(1)} m${deg > 40 ? `  ${deg}°` : ''}`);
-    } else hud.live('');
+    } else if (surfer.state === 'glide' && !demo) hud.live(`Next wave ${Math.ceil(wave.near)} m`);
+    else hud.live('');
     score.step(dt, surfer.state !== 'ride' || surfer.covered);
     // The set builds: a better ride meets a bigger wave.
     if (!demo) wave.targetH = 5.4 + 1.8 * clamp(score.total / 25000);

@@ -60,7 +60,7 @@ export class Audio {
   update(s, wave) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.12);
-    const near = clamp(1 - (s.X + 4) / 34), sp = clamp(s.speed / 16), ride = s.state === 'ride' ? 1 : 0;
+    const near = clamp(1 - (s.X + wave.lag + 4) / 34) * (wave.off ? 0.6 : 1), sp = clamp(s.speed / 16), ride = s.state === 'ride' ? 1 : s.state === 'glide' ? 0.6 : 0;
     const swell = 0.85 + 0.15 * Math.sin(wave.time * 0.7);
     set(this.roar.g.gain, (0.30 + 0.5 * near) * swell);
     set(this.roar.f.frequency, 260 + 520 * near);

@@ -25,6 +25,7 @@ Add `?demo` to the URL to watch the autopilot surf with the HUD hidden.
 | W / Up | Drag up | Pump for speed |
 | S / Down / Shift | Drag down | Crouch and stall into the barrel; grab the rail in the air |
 | Space | Tap, or a second finger | Launch near the lip, short boost lower down |
+| W + A into the lip (Space optional) | Drag up and left | Jump over the wave and land behind it |
 | R | | Restart |
 | H | Hide HUD button | Cinematic mode |
 | M | Sound button | Mute |
@@ -35,6 +36,8 @@ Sound starts with your first key press or tap.
 
 - Drop down the face for speed, then climb. Linked turns pump the board faster than holding a line.
 - Hit the lip with speed, or press Space in the upper half of the wave, to take off. Finish the rotation before you land: sideways and flat landings wipe you out, a 180 can be ridden away.
+- **Jump over the wave:** hold W and A (drag up and left) and drive into the lip, or press Space near the top while holding W. Without W you get a normal air that lands back on the face. Once you are over, ease off W: holding it makes the landing untidy, and pressing it again in the air dives the nose. S grabs and lifts the nose. To spin, let go of A and press A or D again. Landing sideways or nose first is a wipeout.
+- **Catch the next wave:** behind the wave you glide while the rest of the set rolls in. The next wave picks you up by itself; hold W to paddle and meet it sooner, with more speed and points. Your score and combo carry over.
 - Slow down with S to let the lip throw over you, stay low, then pump out. Barrel points per second keep growing until you leave.
 - Different tricks in a row build the combo. Repeating one trick pays less each time. Bigger scores bring a bigger wave.
 
@@ -44,7 +47,8 @@ Sound starts with your first key press or tap.
 - **Wave body:** a solitary-wave `sech²` back, and a face that steepens from a sinusoidal swell into the elliptical cavity of an overturning wave.
 - **Board:** gravity projected onto the wave surface drives it. Fins turn momentum toward the nose, drag grows with speed squared, and drag acts relative to the water being drawn up the face.
 - **Pumping:** a simplified model that adds speed in proportion to turn rate and steepness.
-- **Air:** projectile motion, with the lip's shoreward push chosen so a normal jump comes down on the open face.
+- **The set:** four more waves are always on the way in, spaced about 58 m apart. Each has the profile the ridden wave has before it turns hollow. When you reach the next one, the origin moves to it, the breaking point runs in and it stands up; the old wave dies toward the beach and a new one joins at the horizon.
+- **Air:** projectile motion, with the lip's shoreward push chosen so a normal jump comes down on the open face. Going over the back, the drift is chosen to clear the crest and land about 7.5 m behind it.
 
 Steering, trim and the breaking point's pull toward the surfer are tuned for play rather than realism.
 

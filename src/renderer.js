@@ -4,7 +4,6 @@ import { FULL_VS, SKY_FS, SUN } from './shaders/common.js';
 import { NOISE_FS, NORMAL_FS, VOLUME_FS, CLOUD_FS } from './shaders/noise.js';
 import { WATER_VS, WATER_FS, WAKE_VS, WAKE_FS } from './shaders/wave.js';
 import * as S from './shaders/scene.js';
-import { FLOW } from './wave.js';
 import { WAKE_SIZE } from './particles.js';
 import { buildCoast } from './coast.js';
 import { perspective, viewMatrix, mulMat, dot, clamp } from './math.js';
@@ -29,6 +28,7 @@ export class Renderer {
       spray: program(gl, S.SPRAY_VS, S.SPRAY_FS), bright: program(gl, FULL_VS, S.BRIGHT_FS),
       down: program(gl, FULL_VS, S.DOWN_FS), up: program(gl, FULL_VS, S.UP_FS), post: program(gl, FULL_VS, S.POST_FS),
     };
+    this.others = new Float32Array(24);
     this.bakeNoise();
     this.initPanorama();
     this.water = this.waterMesh();
@@ -125,12 +125,18 @@ export class Renderer {
     x = -30;
     for (let s = step; x > -900; s *= 1.11) { x -= s; xs.unshift(x); }
     const run = (seg, n, f) => { n = Math.round(n * q); for (let i = 0; i <= n; i++) rows.push([seg, f(i / n)]); };
-    const far = (k, m) => (u) => (m * (Math.exp(k * u) - 1)) / (Math.exp(k) - 1);
-    run(0, 74, (u) => far(8.2, 1800)(1 - u));
+    // Rows: fine enough across the whole set for the crests to stay smooth.
+    const spread = (seg, step) => {
+      const t = [0];
+      while (t.at(-1) < (seg ? 6000 : 1800)) t.push(t.at(-1) + step(t.at(-1)) / q);
+      if (!seg) t.reverse();
+      for (const v of t) rows.push([seg, v]);
+    };
+    spread(0, (u) => (u < 48 ? Math.min(0.05 + u * 0.09, 0.62) : (u - 48) * 0.13 + 0.62));
     run(1, 60, (u) => u * Math.PI);
     run(2, 26, (u) => u);
     run(3, 26, (u) => 1 - u);
-    run(4, 90, far(7.6, 6000));
+    spread(4, (w) => (w < 100 ? Math.min(0.12 + w * 0.09, 1) : w < 290 ? 1.9 : (w - 290) * 0.13 + 1.9));
     const v = new Float32Array(rows.length * xs.length * 3);
     let k = 0;
     for (const [seg, t] of rows) for (const X of xs) { v[k++] = X; v[k++] = seg; v[k++] = t; }
@@ -189,12 +195,15 @@ export class Renderer {
     // Portrait phones get a taller field of view so the wave still fits.
     const fov = cam.fov * (aspect < 1 ? 1.28 : 1), tan = Math.tan(fov / 2);
     const P = perspective(fov, aspect, 0.12, 14000), VP = mulMat(P, viewMatrix(b.eye, b.right, b.up, b.fwd));
+    this.others.fill(0);
+    wave.others.slice(0, 6).forEach((w, i) => this.others.set([w.z, w.lag, w.tap, w.amp], i * 4));
     const common = {
       uVP: VP, uCam: b.eye, uTime: time, uNoise: this.noise, uNormal: this.normal,
       uH0: wave.H0, uLP: wave.LP, uScroll: wave.scroll,
+      uLag: wave.lag, uTap: wave.tap, uBend: wave.bend, uSet: this.others, uCalm: wave.calm, uSwellZ: wave.swellZ, uShift: wave.shift,
       // Texture frequencies are whole multiples of 1/1000 m, so material
       // coordinates can wrap every kilometre and never lose float precision.
-      uTexX: wave.scroll % 1000, uTexFlow: (time * FLOW) % 1000,
+      uTexX: wave.scroll % 1000, uTexFlow: ((wave.flowM % 1000) + 1000) % 1000, uRipple: wave.ripple,
       uPanoA: this.pano[0].tex, uPanoB: this.pano[1].tex, uPanoMix: this.passes < 2 ? 1 : this.slice / SLICES,
       uShade: surfer.shade, uBoard: surfer.pos, uBoardH: surfer.state === 'wipe' ? 0 : 1,
     };

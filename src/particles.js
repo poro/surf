@@ -22,6 +22,9 @@ export class Spray {
     this.d.set([v[0], v[1], v[2], 0, life, size, grow, alpha, kind], i * 9);
   }
 
+  /** Follow the origin to the next wave. */
+  shift(z) { for (let i = 0; i < this.n; i++) this.pos[i * 3 + 2] += z; }
+
   /** Emit `rate` per second, carrying fractions between frames. */
   rate(key, rate, dt, fn) {
     let c = (this.carry[key] || 0) + rate * dt;
@@ -63,10 +66,12 @@ export class Spray {
       d[k + 2] = -4.5 + (d[k + 2] + 4.5) * e;
       pos[j] += (d[k] - wave.speed) * dt;
       pos[j + 1] += d[k + 1] * dt;
-      pos[j + 2] += d[k + 2] * dt;
+      pos[j + 2] += d[k + 2] * dt - (wave.flow - FLOW) * dt;
       const u = age / d[k + 4];
       sty[i * 4] = d[k + 5] + d[k + 6] * age;
       sty[i * 4 + 1] = d[k + 7] * (1 - u * u) * clamp(age * 14);
+      // Mist sinking into the back of the wave thins out instead of being cut off.
+      if (mist && pos[j + 2] < 0) sty[i * 4 + 1] *= ss(0.45, 1.2, (pos[j + 1] - wave.top(pos[j], pos[j + 2])) / sty[i * 4]);
       sty[i * 4 + 2] = d[k + 8];
       sty[i * 4 + 3] = seed[i];
     }
@@ -74,25 +79,31 @@ export class Spray {
 
   /** Spray the wave itself makes: spindrift, lip impact, whitewater, spit. */
   ambient(dt, wave, quality) {
-    const LP = wave.LP, vz = wave.speed;
+    const LP = wave.LP, vz = wave.speed, lag = wave.lag; // X below is measured from the breaking point
+    // Wind tears feathers off the crests still on their way in.
+    this.rate('set', 70 * quality, dt, () => {
+      const w = wave.set[(Math.random() ** 1.6 * 3) | 0], X = rand(-20, 90), h = wave.hump(X, 0, w);
+      this.emit([X, h * rand(0.96, 1.03), wave.crestZ(X, w)], [vz * rand(0.1, 0.5), rand(0.8, 2.6), rand(-7, -2)],
+        rand(0.7, 1.8), rand(0.35, 0.9), 1, 0.2 * w.amp, 1.3);
+    });
     this.rate('drift', 190 * quality, dt, () => {
-      const X = rand(-LP * 0.6, 16), sh = wave.shape(X);
+      const X = rand(-LP * 0.6, 16) - lag, sh = wave.shape(X);
       this.emit([X, sh.H * rand(0.97, 1.04), rand(-0.5, 0.3)], [vz * rand(0.2, 0.7), rand(0.6, 3.2), rand(-7, -2)],
         rand(0.6, 1.7), Math.random() < 0.5 ? rand(0.3, 0.7) : rand(0.015, 0.05), Math.random() < 0.5 ? 1 : 0, 0.24 + 0.4 * (Math.random() < 0.3), 1.2);
     });
     this.rate('tip', 260 * quality, dt, () => {
-      const X = rand(-LP, -0.8), sh = wave.shape(X), r = sh.rT;
+      const X = rand(-LP, -0.8) - lag, sh = wave.shape(X), r = sh.rT;
       this.emit([X, sh.Hi * (1 - r * r), sh.D * r], [vz * 0.55 + rand(-1, 1), -G * 0.5 * r + rand(-0.5, 2), sh.D * 0.9 + rand(-1, 1.5)],
         rand(0.25, 0.8), rand(0.02, 0.075), 0, 0.95);
     });
     this.rate('impact', 460 * quality, dt, () => {
-      const X = -LP * rand(0.94, 1.7), sh = wave.shape(X), mist = Math.random() < 0.34;
-      const e = Math.max(1.5 - (-X / LP - 0.9), 0.4);
+      const X0 = -LP * rand(0.94, 1.7), X = X0 - lag, sh = wave.shape(X), mist = Math.random() < 0.34;
+      const e = Math.max(1.5 - (-X0 / LP - 0.9), 0.4);
       this.emit([X, rand(0, 0.6), sh.D + rand(-0.4, 1)], [vz * 0.6 + rand(-2, 2), rand(1.5, 8) * e, rand(-0.5, 5) * e],
         mist ? rand(0.7, 1.6) : rand(0.5, 1.2), mist ? rand(0.6, 1.3) : rand(0.03, 0.11), mist ? 1 : 0, mist ? 0.30 : 0.95, mist ? 1.7 : 0);
     });
     this.rate('white', 190 * quality, dt, () => {
-      const X = -LP * rand(1.5, 4.2), sh = wave.shape(X), mist = Math.random() < 0.5;
+      const X = -LP * rand(1.5, 4.2) - lag, sh = wave.shape(X), mist = Math.random() < 0.5;
       this.emit([X, sh.H * rand(0.5, 1), rand(-1, sh.D)], [vz * 0.6 + rand(-2, 2), rand(1, 6), rand(-1, 3)],
         rand(0.6, 1.5), mist ? rand(0.7, 1.5) : rand(0.03, 0.1), mist ? 1 : 0, mist ? 0.26 : 0.9, mist ? 1.5 : 0);
     });
@@ -100,7 +111,7 @@ export class Spray {
 
   /** Rail spray: a fan of water torn off the outside of the turn. */
   carve(dt, s, wave, quality) {
-    if (s.state !== 'ride') return;
+    if (s.state !== 'ride' && s.state !== 'glide') return;
     const f = s.f, L = cross(s.U, s.F), v = s.speed, out = -Math.sign(s.dpsi);
     const world = (a, b, c) => add(add(mul(s.F, a), mul(L, b)), mul(f.n, c));
     this.rate('rail', (50 + 2500 * s.spray) * quality, dt, () => {
@@ -135,21 +146,26 @@ export class Wake {
     this.count = 0;
   }
   clear() { this.pts.length = 0; }
+  /** Keep the trail on the same water when the next wave takes over the frame. */
+  shift(S, wave) {
+    this.pts = this.pts.filter((p) => p.q > Math.PI);
+    for (const p of this.pts) p.q = wave.param(p.x - wave.scroll, S - (p.q - Math.PI) * wave.Mf);
+  }
 
   step(dt, s, wave) {
     for (const p of this.pts) {
       p.age += dt;
-      p.q += (FLOW / wave.Mf) * dt; // foam is carried up the face with the water
+      p.q += (wave.flow / (p.q < 0 ? 0.5 * wave.H0 : wave.Mf)) * dt; // foam is carried up the face with the water
     }
     while (this.pts.length && (this.pts.at(-1).age > 5 || this.pts.length > TRAIL)) this.pts.pop();
-    const xw = s.X + wave.scroll, head = this.pts[0], on = s.state === 'ride' ? 1 : 0;
+    const xw = s.X + wave.scroll, head = this.pts[0], on = s.state === 'ride' ? 1 : s.state === 'glide' ? 0.8 : 0;
     // Lifting off or touching down leaves a gap in the ribbon, not a streak.
     const gap = head && Math.hypot(xw - head.x, (s.q - head.q) * wave.Mf) > 1.5;
     if (gap) this.pts.unshift({ x: head.x, q: head.q, age: head.age, str: 0, d: this.dist, w: head.w });
     if (!head || Math.hypot(xw - head.x, (s.q - head.q) * wave.Mf) > 0.32) {
       if (!on && !(head && head.str)) return;
       this.dist += 0.32;
-      this.pts.unshift({ x: xw, q: Math.min(s.q, 3.1), age: 0, str: gap ? 0 : on * (0.62 + 0.5 * s.spray), d: this.dist, w: 0.24 + 0.22 * s.spray });
+      this.pts.unshift({ x: xw, q: s.state === 'ride' ? Math.min(s.q, 3.1) : s.q, age: 0, str: gap ? 0 : on * (0.62 + 0.5 * s.spray), d: this.dist, w: 0.24 + 0.22 * s.spray });
     }
   }
 
@@ -164,10 +180,10 @@ export class Wake {
       const l = Math.hypot(dx, dq) || 1;
       dx /= l; dq /= l;
       const w = p.w + 0.42 * (1 - Math.exp(-p.age * 1.3));
-      const hidden = p.q > 3.05 || sh.p > 1.9 ? 0 : 1;
+      const back = p.q > Math.PI + 0.1, hidden = (p.q > 3.05 && !back) || sh.p > 1.9 ? 0 : 1;
       for (let k = 0; k < ACROSS; k++) {
         const c = (k / (ACROSS - 1)) * 2 - 1;
-        const f = wave.frame(X - dq * c * w, Math.min(p.q + (dx * c * w) / lq, 3.1));
+        const f = wave.frame(X - dq * c * w, back ? Math.max(p.q + (dx * c * w) / wave.Mf, 3.2) : Math.min(p.q + (dx * c * w) / lq, 3.1));
         const o = (n * ACROSS + k);
         this.pos.set(mad(f.pos, f.n, 0.035), o * 3);
         this.att.set([c, p.d, p.str * hidden, p.age], o * 4);

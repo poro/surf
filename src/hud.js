@@ -26,6 +26,7 @@ export class Hud {
     this.set('score', Math.round(score.total).toLocaleString('en-US'));
     this.set('combo', '×' + score.combo.toFixed(score.combo % 1 ? 2 : 0).replace(/0$/, ''));
     this.set('height', wave.shape(Math.max(s.X, 0)).H.toFixed(1));
+    this.set('number', `Wave ${wave.number}`);
     this.set('best', 'Best ' + Math.max(score.best, Math.round(score.total)).toLocaleString('en-US'));
     const bar = (score.combo > 1 ? score.left : 0).toFixed(2);
     if (this.cache.bar !== bar) { this.cache.bar = bar; $('combobar').style.transform = `scaleX(${bar})`; }

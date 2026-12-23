@@ -24,13 +24,16 @@ export class Autopilot {
     if (s.state === 'wipe') { this.reset(); return o; }
     if (s.state === 'air') {
       // Commit to a full rotation only if there is time to finish it.
+      if (s.over) { this.set('pump'); this.n = 0; o.pump = s.vel[1] > 0; return o; }
       const target = this.big ? 2 * PI * this.spin : 0;
       if (Math.abs(target - s.spin) > 1.2 && this.big) o.steer = this.spin;
       o.stall = s.airT > 0.25 && s.airT < 0.8;
-      this.set('pump');
+      this.set('over');
+      this.n = 0;
       this.up = false;
       return o;
     }
+    if (s.state === 'glide') { this.reset(); o.pump = true; return o; }
     if (s.covered || this.mode === 'barrel') {
       // Hold a line low on the face, stall to go deeper, drive to get out.
       const deep = s.X < -7.5 || s.barrelT > 3.2;
@@ -45,14 +48,15 @@ export class Autopilot {
     const top = this.mode === 'pump' ? 0.5 * PI : 0.68 * PI;
     if (this.up && s.q > top) {
       if (this.mode === 'air' && s.X > 0) { o.pop = true; o.steer = 1; this.big = s.vs > 5; this.spin = -this.spin; this.n++; }
+      else if (this.mode === 'over') { o.pump = s.X > 0; o.pop = s.X > 0 && s.vs > 2; o.steer = 1; if (this.t > 8) this.set('carve'); return o; }
       else { this.up = false; this.n++; }
     } else if (!this.up && s.q < 0.16 * PI) this.up = true;
     if (!o.pop) o.steer = this.up ? 0.95 : -0.95;
-    o.pump = true;
+    o.pump = this.mode !== 'air' || !o.pop;
     if (s.X < 1) o.steer *= 0.55;
     if (this.n >= 2) {
       this.n = 0;
-      this.set({ pump: 'carve', carve: 'barrel', barrel: 'air', air: 'carve' }[this.mode]);
+      this.set({ pump: 'carve', carve: 'barrel', barrel: 'air', air: 'carve', over: 'carve' }[this.mode]);
     }
     return o;
   }

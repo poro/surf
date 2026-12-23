@@ -27,8 +27,8 @@ void main(){
 
 export const COAST_VS = HEAD + `
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC;
-uniform mat4 uVP; uniform float uCoast; out vec3 vPos,vN; out vec4 vC;
-void main(){ vPos=aP-vec3(uCoast,0.,0.); vN=aN; vC=aC; gl_Position=uVP*vec4(vPos,1.); }`;
+uniform mat4 uVP; uniform float uCoast, uShift; out vec3 vPos,vN; out vec4 vC;
+void main(){ vPos=aP-vec3(uCoast,0.,-uShift); vN=aN; vC=aC; gl_Position=uVP*vec4(vPos,1.); }`;
 export const COAST_FS = HEAD + SKY + `
 uniform vec3 uCam; uniform sampler2D uNoise; in vec3 vPos,vN; in vec4 vC; out vec4 o;
 void main(){
@@ -62,7 +62,7 @@ out vec4 vS; out vec3 vPos;
 void main(){
   vS=aS; vPos=aP; gl_Position=uVP*vec4(aP,1.);
   float px = .5*uPx*aS.x/max(gl_Position.w,.1);
-  vS.y *= smoothstep(.5, aS.z>.5 ? 4.5 : 1.8, gl_Position.w);
+  vS.y *= smoothstep(.5, aS.z>.5 ? 7.5 : 1.8, gl_Position.w);
   if(px<1.6){ vS.y*=px/1.6; px=1.6; }
   gl_PointSize=min(px,uMaxPt);
 }`;

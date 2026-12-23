@@ -1,5 +1,6 @@
 // Surfer dynamics. On the water the state is a point (X, q) on the wave surface
-// plus a tangent velocity; in the air it is a plain ballistic body.
+// plus a tangent velocity; in the air it is a plain ballistic body. Jumping over
+// the wave ends in a glide across the trough until the next wave picks him up.
 import { G, FLOW } from './wave.js';
 import { clamp, mix, ss, ease, wrapPi, norm, mad, mul, add, dot, cross, rotate, lerp3, rand, TAU } from './math.js';
 
@@ -21,8 +22,9 @@ export class Surfer {
       bank: 0, crouch: 0.35, grab: 0, reach: 0, shade: 0, stateT: 0, safe: 1.6,
       covered: false, barrelT: 0, sweep: 0, sweepDir: 0, sweepQ: 0, highT: 0, boostCd: 0,
       spin: 0, dspin: 0, airT: 0, vel: [0, 0, 0], peakY: 0, launchY: 0, grabT: 0, switchYaw: 0,
-      spray: 0, slip: 0, tumble: null, reason: '',
+      over: false, pumped: false, held: 0, pitch: 0, driftA: 0, spray: 0, slip: 0, tumble: null, reason: '',
     });
+    this.wave.off = false;
     this.f = this.wave.frame(this.X, this.q);
     this.pos = this.f.pos;
     this.F = [1, 0, 0];
@@ -32,7 +34,7 @@ export class Surfer {
   }
 
   get speed() {
-    return this.state === 'ride' ? Math.hypot(this.vx, this.vs) : Math.hypot(this.vel[0], this.vel[1]);
+    return this.state === 'ride' ? Math.hypot(this.vx, this.vs) : this.state === 'glide' ? this.v : Math.hypot(this.vel[0], this.vel[1]);
   }
 
   step(dt, inp) {
@@ -41,6 +43,7 @@ export class Surfer {
     this.boostCd -= dt;
     if (this.state === 'ride') this.ride(dt, inp);
     else if (this.state === 'air') this.air(dt, inp);
+    else if (this.state === 'glide') this.glide(dt, inp);
     else this.wiped(dt);
     this.updatePose(dt);
   }
@@ -113,7 +116,7 @@ export class Surfer {
 
     if (this.boostCd < 0 && inp.pop) {
       this.boostCd = 0.9;
-      if (this.q > 0.4 * PI && p < 0.2) return this.launch(true);
+      if (this.q > 0.4 * PI && p < 0.2) return this.launch(true, inp);
       this.vx += 2.6 * Math.cos(this.psi);
       this.vs += 2.6 * Math.sin(this.psi);
       this.emit('boost');
@@ -130,7 +133,7 @@ export class Surfer {
     } else {
       this.highT = 0;
       if (this.q > 0.8 * PI) {
-        if (this.vs > 6.2 && inp.steer > 0.3) return this.launch(false);
+        if (this.vs > (inp.pump ? 4 : 6.2) && inp.steer > 0.3) return this.launch(false, inp);
         this.q = 0.8 * PI;
         if (this.vs > 2.5) this.emit('lip', { power: this.vs });
         this.vs = Math.min(this.vs, -0.5);
@@ -158,7 +161,7 @@ export class Surfer {
     this.sweep += Math.abs(this.dpsi) * dt;
   }
 
-  launch(popped) {
+  launch(popped, inp) {
     const f = this.f, w = this.wave;
     const vUp = clamp(Math.max(this.vs, 0) * 0.62 + (popped ? 3.4 : 1.2), 3.6, 10.5);
     const y0 = f.pos[1] + 0.15;
@@ -171,15 +174,39 @@ export class Surfer {
     this.pos = add(f.pos, [0, 0.15, 0]);
     Object.assign(this, {
       state: 'air', stateT: 0, spin: 0, dspin: 0, airT: 0, grabT: 0, spray: 0, sweep: 0,
-      launchY: y0, peakY: y0, covered: false, barrelT: 0, F0: this.F, U0: this.U,
+      launchY: y0, peakY: y0, over: false, pitch: 0, driftA: 0, covered: false, barrelT: 0, F0: this.F, U0: this.U,
     });
     w.lastLaunch = w.time;
-    this.emit('launch', { power: vUp });
+    // Pumping into the lip carries the board up and over the back instead.
+    if (inp.pump && this.q > 0.5 * PI) this.goOver(inp);
+    this.emit('launch', { power: this.vel[1], over: this.over });
+  }
+
+  /**
+   * Aim the flight across the crest and down the back. The legs supply enough
+   * lift to clear it; the wave rolling on underneath does the rest, so in its
+   * frame the board drifts seaward: out past the lip first, then back over it.
+   */
+  goOver(inp) {
+    const sh = this.wave.shape(this.pos[0]), y = this.pos[1], z = this.pos[2] - sh.bend;
+    const clear = sh.H + 0.5, up = Math.max(this.vel[1], Math.sqrt(2 * G * Math.max(clear + 0.7 - y, 0.5)));
+    this.vel[1] = Math.min(up, 11.5);
+    const tc = (this.vel[1] - Math.sqrt(Math.max(this.vel[1] ** 2 - 2 * G * Math.max(clear - y, 0), 0))) / G;
+    const down = this.wave.top(this.pos[0], sh.bend - 7.5), T = (this.vel[1] + Math.sqrt(this.vel[1] ** 2 + 2 * G * Math.max(y - down, 0))) / G;
+    // Quadratic drift through: here now, at the lip at tc, 7.5 m behind it at T.
+    const a = Math.max(tc, 0.12), za = (0.5 - z) / a, zb = (-7.5 - z) / T;
+    this.driftA = (2 * (zb - za)) / Math.max(T - a, 0.2);
+    this.vel[2] = za - (this.driftA * a) / 2;
+    this.over = true;
+    this.pumped = true;
+    this.held = Math.sign(inp.steer); // the climbing turn is not a spin
   }
 
   air(dt, inp) {
     this.airT += dt;
+    if (!this.over && inp.pump && this.airT < 0.3 && this.vel[1] > 2.5 && this.wave.shape(this.pos[0]).p < 0.2) this.goOver(inp);
     this.vel[1] -= G * dt;
+    if (this.over) this.vel[2] += this.driftA * dt;
     this.pos = [
       this.pos[0] + (this.vel[0] - this.wave.speed) * dt,
       this.pos[1] + this.vel[1] * dt,
@@ -190,13 +217,25 @@ export class Surfer {
     if (inp.stall) this.grabT += dt;
 
     // Rotation: throw it with the steer input, let go to spot the landing.
-    if (Math.abs(inp.steer) > 0.15) this.dspin += (inp.steer * 7.4 - this.dspin) * ease(7, dt);
+    if (this.held && Math.sign(inp.steer) !== this.held) this.held = 0;
+    const steer = this.held ? 0 : inp.steer;
+    if (Math.abs(steer) > 0.15) this.dspin += (steer * 7.4 - this.dspin) * ease(7, dt);
     else {
       const err = wrapPi(this.spin);
       this.dspin += ((Math.abs(err) < 1.25 ? -err * 6 : this.dspin * 0.9) - this.dspin) * ease(6, dt);
     }
     this.spin += this.dspin * dt;
 
+    if (this.over) {
+      // Weight forward tips the nose down, crouching back lifts it. Still pumping
+      // from the take-off is only untidy; throwing the weight forward again dives.
+      if (!inp.pump) this.pumped = false;
+      if (this.vel[1] < 0) this.pitch = clamp(this.pitch + ((inp.pump ? (this.pumped ? 0.6 : 1.8) : 0) - (inp.stall ? 0.9 : 0) - this.pitch * 0.8) * dt, -0.35, 1.2);
+      const z = this.pos[2] - this.wave.shape(this.pos[0]).bend;
+      if (z < -1 && this.vel[1] < 0 && this.pos[1] < this.wave.top(this.pos[0], this.pos[2]) + 0.06) this.landBehind();
+      else if (this.airT > 4) this.wipe('MISSED THE WAVE');
+      return;
+    }
     if (this.airT < 0.25) return;
     const hit = this.wave.project(this.pos);
     if (hit.dist < 0.06 && this.vel[1] < 1) this.land(hit);
@@ -226,6 +265,85 @@ export class Surfer {
     this.emit('land', info);
   }
 
+  landBehind() {
+    const w = this.wave, X = this.pos[0], err = Math.abs(wrapPi(this.spin)), half = Math.abs(PI - err);
+    this.X = X;
+    this.q = w.param(X, this.pos[2] - w.shape(X).bend);
+    const f = (this.f = w.frame(X, this.q));
+    const info = {
+      degrees: Math.round(Math.abs(this.spin / TAU) * 2) * 180, height: this.peakY - this.launchY,
+      time: this.airT, grab: this.grabT, impact: -dot(this.vel, f.n), clean: err < 0.45 && this.pitch < 0.45, behind: true,
+    };
+    const nose = this.pitch;
+    this.pos = f.pos;
+    if (err > 0.95 && half > 0.55) return this.wipe('LANDED SIDEWAYS');
+    if (nose > 0.72) return this.wipe('NOSE DIVE');
+    this.v = clamp(this.vel[0], 8, 13) * (info.clean ? 1 : 0.8);
+    this.psi = 0;
+    this.dpsi = 0;
+    this.switchYaw = wrapPi(this.spin);
+    Object.assign(this, { state: 'glide', stateT: 0, sweep: 0, sweepDir: 0, over: false, pitch: 0, vs: w.flow, vx: this.v });
+    w.off = true;
+    w.near = 60;
+    this.emit('land', info);
+  }
+
+  /** Between waves: planing over flat water while the next one rolls in. */
+  glide(dt, inp) {
+    const w = this.wave, f = (this.f = w.frame(this.X, this.q));
+    // Speed bleeds off to a paddle; W works for more, S sits down and waits.
+    const cruise = inp.pump ? 9.5 : inp.stall ? 3.5 : 6;
+    this.v += (cruise - this.v) * ease(inp.pump && this.v < cruise ? 0.9 : 0.45, dt);
+    if (this.boostCd < 0 && inp.pop) {
+      this.boostCd = 0.9;
+      this.v = Math.min(this.v + 2.2, 13);
+      this.emit('boost');
+    }
+    const want = Math.abs(inp.steer) > 0.05 ? inp.steer * 0.85 : 0.04;
+    const rate = clamp((want - this.psi) * 4.5, -TURN * 0.75, TURN * 0.75);
+    this.dpsi += (rate - this.dpsi) * ease(9, dt);
+    this.psi += this.dpsi * dt;
+    this.spray = 0.7 * ss(0.8, 2.4, Math.abs(this.dpsi)) * ss(4, 10, this.v);
+
+    // The wave leaves at its own speed; the board adds a little to that.
+    this.vx = this.v * Math.cos(this.psi);
+    this.vs = Math.max(w.flow + 0.45 * this.v * Math.sin(this.psi) + (inp.pump ? 2.5 : 0), 3);
+    w.follow = this.vx + (this.X - 10) * 0.6;
+    const dX = this.vx / f.lx;
+    this.X += (dX - w.speed) * dt;
+    this.q += ((this.vs - dX * f.skew) / f.lq) * dt;
+
+    if (this.q > PI) {
+      const back = (this.q - PI) * w.Mf, gap = -w.set[0].z - back; // metres to the next crest
+      w.near = gap - 1.7 * w.H0 * 0.85;
+      if (gap < 27) this.next(-back);
+    } else {
+      w.near = Math.max(-this.q, 0) * f.sh.R;
+      if (this.q > 0.2 * PI) return this.caught();
+    }
+    this.pos = this.f.pos;
+  }
+
+  /** Hand over to the wave in front of us; see Wave.promote. */
+  next(z) {
+    const S = this.wave.promote(this.X);
+    this.q = this.wave.param(this.X, z + S);
+    this.f = this.wave.frame(this.X, this.q);
+    this.emit('next', { shift: S });
+  }
+
+  /** The face has lifted the board: from here on it is an ordinary ride. */
+  caught() {
+    const paddled = this.v > 7.5;
+    this.wave.off = false;
+    this.vx = Math.max(this.v + 1.5, 10.5);
+    this.vs = Math.min(this.vs, 3.5);
+    this.psi = clamp(this.psi, -0.3, 0.3);
+    Object.assign(this, { state: 'ride', stateT: 0, safe: 1.6, sweep: 0, sweepDir: 0, sweepQ: this.q });
+    this.pos = this.f.pos;
+    this.emit('catch', { paddled, number: this.wave.number });
+  }
+
   wipe(reason) {
     if (this.state === 'wipe') return;
     const v = this.state === 'air' ? this.vel : add(mul(this.f.e1, this.vx), mul(this.f.ts, this.vs));
@@ -242,7 +360,7 @@ export class Surfer {
   wiped(dt) {
     const t = this.tumble;
     const move = (p, v, drag) => {
-      const under = p[1] < 0.2;
+      const z = p[2] - this.wave.shape(p[0]).bend, under = p[1] < (z < 0 ? this.wave.top(p[0], p[2]) : 0) + 0.2;
       v[1] -= (under ? -3 : G) * dt;
       const d = Math.exp(-(under ? 2.8 : drag) * dt);
       v[0] *= d; v[1] *= d; v[2] *= d;
@@ -251,6 +369,7 @@ export class Surfer {
     this.pos = move(this.pos, t.vel, 0.2);
     t.boardPos = move(t.boardPos, t.boardVel, 0.1);
     t.boardAng += 7 * Math.exp(-this.stateT) * dt;
+    if (this.wave.off) this.wave.follow = 4;
     this.X = this.pos[0];
   }
 
@@ -258,7 +377,7 @@ export class Surfer {
   updatePose(dt) {
     const Y = [0, 1, 0];
     this.switchYaw *= Math.exp(-6 * dt);
-    if (this.state === 'ride') {
+    if (this.state === 'ride' || this.state === 'glide') {
       const f = this.f, c = Math.cos(this.psi), s = Math.sin(this.psi);
       const F = norm(add(mul(f.e1, c), mul(f.ts, s)));
       const left = norm(add(mul(f.e1, -s), mul(f.ts, c)));
@@ -269,7 +388,7 @@ export class Surfer {
       this.F = this.switchYaw ? rotate(F, this.U, this.switchYaw) : F;
     } else if (this.state === 'air') {
       const t = ss(0, 0.45, this.airT), v = this.vel;
-      const F = norm(lerp3(this.F0, norm([v[0], v[1] * 0.55, 0.1 * v[2]]), t));
+      const F = norm(lerp3(this.F0, norm([v[0], v[1] * (this.over ? 0.4 : 0.55) - this.pitch * v[0], 0.1 * v[2]]), t));
       let U = lerp3(this.U0, [0.05, 1, 0.35], t);
       U = norm(mad(U, F, -dot(U, F)));
       this.F = rotate(F, U, this.spin);
@@ -287,7 +406,7 @@ export class Surfer {
 
   /** Smooth the animation-only channels (crouch, grab, hand in the wall). */
   animate(dt, inp) {
-    const riding = this.state === 'ride';
+    const riding = this.state === 'ride' || this.state === 'glide';
     let c = 0.34 + 0.22 * Math.min(Math.abs(this.dpsi) / TURN, 1) + (inp.stall ? 0.42 : 0) - (inp.pump ? 0.14 : 0);
     if (this.covered) c = Math.max(c, 0.78);
     if (this.state === 'air') c = inp.stall ? 1 : mix(0.75, 0.45, ss(0, 0.8, this.airT));

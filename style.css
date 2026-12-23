@@ -80,4 +80,11 @@ dd { margin: 0; opacity: .92; }
   span.touch { display: inline; }
 }
 @media (max-width: 640px) { #intro { background: linear-gradient(0deg, rgb(0 32 42 / .85), rgb(0 40 50 / .45) 60%, transparent); } }
+@media (max-height: 520px) {
+  #intro { padding-bottom: 18px; }
+  h1 { font-size: 64px; }
+  #lead { font-size: 14px; margin: 12px 0 10px; }
+  dl { gap: 2px; font-size: 13px; }
+  #go { margin-top: 12px; padding: 9px 20px; font-size: 15px; }
+}
 @media (prefers-reduced-motion: reduce) { .callout { animation-name: fade; } @keyframes fade { 0%, 100% { opacity: 0; } 12%, 80% { opacity: 1; } } }

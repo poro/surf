@@ -16,7 +16,7 @@ export function program(gl, vs, fs) {
   const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0;
   for (let i = 0; i < n; i++) {
     const a = gl.getActiveUniform(p, i);
-    u[a.name] = { loc: gl.getUniformLocation(p, a.name), type: a.type };
+    u[a.name.replace('[0]', '')] = { loc: gl.getUniformLocation(p, a.name), type: a.type };
   }
   let unit = 0;
   for (const k in u) if (u[k].type === gl.SAMPLER_2D || u[k].type === gl.SAMPLER_3D) u[k].unit = unit++;
@@ -34,6 +34,7 @@ export function use(gl, prog, ...sets) {
         case gl.FLOAT: gl.uniform1f(u.loc, v); break;
         case gl.FLOAT_VEC2: gl.uniform2fv(u.loc, v); break;
         case gl.FLOAT_VEC3: gl.uniform3fv(u.loc, v); break;
+        case gl.FLOAT_VEC4: gl.uniform4fv(u.loc, v); break;
         case gl.FLOAT_MAT4: gl.uniformMatrix4fv(u.loc, false, v); break;
         default:
           gl.activeTexture(gl.TEXTURE0 + u.unit);
